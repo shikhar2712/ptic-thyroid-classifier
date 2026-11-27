@@ -1,0 +1,95 @@
+# Keeps the Streamlit Community Cloud demo awake.
+#
+# Community Cloud puts an app to sleep after about 12 hours without a visit. This workflow opens the app in a real (headless) browser
+# every 4 hours, clicks "Yes, get this app back up!" if the app is asleep, and waits until the demo page has actually rendered.
+#
+# GitHub also pauses scheduled workflows in a public repository after 60 days without activity. The last step re-enables this
+# workflow through the GitHub API on every run, which keeps the schedule from lapsing even when nobody commits.
+# If it is ever paused anyway, re-enable it under Actions > keep-awake > "Enable workflow".
+name: keep-awake
+
+on:
+  schedule:
+    - cron: "23 */4 * * *"   # every 4 hours, off the top of the hour (scheduled runs can start late under load)
+  workflow_dispatch:
+
+permissions:
+  contents: read
+  actions: write             # only for the re-enable step
+
+concurrency:
+  group: keep-awake
+  cancel-in-progress: false
+
+env:
+  APP_URL: https://ptic-thyroid-classifier.streamlit.app/
+
+jobs:
+  visit:
+    runs-on: ubuntu-24.04
+    timeout-minutes: 15
+    steps:
+      - name: Install a headless browser
+        run: |
+          python3 -m pip install --quiet "playwright==1.49.1"
+          python3 -m playwright install --with-deps chromium > /dev/null
+
+      - name: Open the app, wake it if needed, wait for the demo page
+        run: |
+          python3 - <<'PY'
+          import os, sys, time
+          from playwright.sync_api import sync_playwright
+
+          url = os.environ["APP_URL"]
+          heading = "Thyroid patch check"          # <h1> of the demo page (src/demo/static/index.html)
+
+          def page_rendered(page):
+              # Community Cloud draws the app in an iframe and the demo page is a Streamlit component in a second iframe,
+              # so every frame is searched rather than a fixed path.
+              for frame in page.frames:
+                  try:
+                      if frame.locator("h1", has_text=heading).count():
+                          return True
+                  except Exception:
+                      pass
+              return False
+
+          with sync_playwright() as p:
+              browser = p.chromium.launch()
+              page = browser.new_page(viewport={"width": 1280, "height": 900})
+              page.goto(url, wait_until="domcontentloaded", timeout=90_000)
+              page.wait_for_timeout(5_000)
+
+              wake = page.get_by_role("button", name="Yes, get this app back up!")
+              if wake.count():
+                  print("App was asleep: waking it")
+                  wake.first.click()
+
+              deadline = time.time() + 300           # a cold start can take a few minutes
+              while time.time() < deadline and not page_rendered(page):
+                  page.wait_for_timeout(5_000)
+
+              if not page_rendered(page):
+                  page.screenshot(path="keep-awake-failure.png", full_page=True)
+                  print("The demo page did not render within 5 minutes", file=sys.stderr)
+                  sys.exit(1)
+
+              page.wait_for_timeout(30_000)          # stay a little so the visit counts as real traffic
+              print("App is up")
+              browser.close()
+          PY
+
+      - name: Upload a screenshot if the app did not come up
+        if: failure()
+        uses: actions/upload-artifact@v4
+        with:
+          name: keep-awake-failure
+          path: keep-awake-failure.png
+          if-no-files-found: ignore
+          retention-days: 7
+
+      - name: Keep this schedule from being paused after 60 days without commits
+        if: always()
+        env:
+          GH_TOKEN: ${{ github.token }}
+        run: gh api --method PUT "repos/${{ github.repository }}/actions/workflows/keep-awake.yml/enable"
