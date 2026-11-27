@@ -29,15 +29,15 @@ jobs:
     runs-on: ubuntu-24.04
     timeout-minutes: 15
     steps:
-      - name: Install a headless browser
-        run: |
-          python3 -m pip install --quiet "playwright==1.49.1"
-          python3 -m playwright install --with-deps chromium > /dev/null
+      # No apt-get here on purpose: `playwright install --with-deps` runs apt-get update, which fails whenever one of the runner's
+      # package mirrors is down (packages.microsoft.com returned 403 on 27 Nov 2026). The runner image already ships Google Chrome.
+      - name: Install Playwright
+        run: python3 -m pip install --quiet "playwright==1.49.1"
 
       - name: Open the app, wake it if needed, wait for the demo page
         run: |
           python3 - <<'PY'
-          import os, sys, time
+          import os, subprocess, sys, time
           from playwright.sync_api import sync_playwright
 
           url = os.environ["APP_URL"]
@@ -55,7 +55,12 @@ jobs:
               return False
 
           with sync_playwright() as p:
-              browser = p.chromium.launch()
+              try:
+                  browser = p.chromium.launch(channel="chrome")      # the runner's preinstalled Google Chrome
+              except Exception as exc:
+                  print(f"Preinstalled Chrome not usable ({exc}); downloading Playwright's Chromium instead")
+                  subprocess.run([sys.executable, "-m", "playwright", "install", "chromium"], check=True)
+                  browser = p.chromium.launch()
               page = browser.new_page(viewport={"width": 1280, "height": 900})
               page.goto(url, wait_until="domcontentloaded", timeout=90_000)
               page.wait_for_timeout(5_000)
