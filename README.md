@@ -4,9 +4,11 @@ A leakage-safe deep-learning pipeline, a small CNN, a safety gate and a web demo
 as **PTC-like** (papillary thyroid carcinoma) or **non-PTC-like**, built on the public
 [PathoTiroid Dataset Indonesian Collection (PTIC)](https://doi.org/10.5281/zenodo.18827019).
 
-**Live demo:** not hosted yet. The same page runs inside a Streamlit app that is ready for Streamlit Community Cloud
-([`deploy/streamlit/`](deploy/streamlit/)), and the web demo also runs locally; see [docs/DEPLOYMENT.md](docs/DEPLOYMENT.md). On 2 CPU
-cores, measured in a browser from click to answer: about 10 seconds for a sample image and 29 seconds for an upload.
+**Live demo: [ptic-thyroid-classifier.streamlit.app](https://ptic-thyroid-classifier.streamlit.app/)**, hosted on Streamlit
+Community Cloud from [`deploy/streamlit/`](deploy/streamlit/); a scheduled GitHub Actions job
+([`keep-awake.yml`](.github/workflows/keep-awake.yml)) keeps it from going to sleep. The web demo also runs locally; see
+[docs/DEPLOYMENT.md](docs/DEPLOYMENT.md). On 2 CPU cores, measured in a browser from click to answer: about 10 seconds for a sample
+image and 29 seconds for an upload.
 
 > **Research project. Not a medical device. Not for diagnosis.** The model describes how a patch of tissue looks to a network trained on
 > 1,006 patches from 24 patients scanned at one hospital on one scanner. It says nothing about a patient.
